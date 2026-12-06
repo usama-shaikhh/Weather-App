@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Weather App</title>
+<style>
+  :root {
+    --ink: #10222e;
+    --card: rgba(255, 255, 255, 0.78);
+    --card-text: #10222e;
+    --muted: #4d6270;
+    --danger: #b3261e;
+    --bg: linear-gradient(160deg, #6fb1e8, #cfe8fb);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --card: rgba(16, 30, 42, 0.78); --card-text: #eaf3fa; --muted: #9db3c2; --danger: #ff8a80; }
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    font-family: "Trebuchet MS", "Segoe UI", system-ui, sans-serif;
+    background: var(--bg);
+    background-attachment: fixed;
+    color: var(--card-text);
+    display: flex; align-items: center; justify-content: center;
+    padding: 20px;
+    transition: background 0.6s ease;
+  }
+  /* Weather backgrounds: change by adding a class to <body> */
+  body.clear   { --bg: linear-gradient(160deg, #2f8fe0, #f7d774); }
+  body.clouds  { --bg: linear-gradient(160deg, #7f8c99, #cdd5dc); }
+  body.rain    { --bg: linear-gradient(160deg, #27384a, #5c7a96); }
+  body.snow    { --bg: linear-gradient(160deg, #a9c3d9, #f2f7fb); }
+  body.storm   { --bg: linear-gradient(160deg, #1a1a2e, #4a3f6b); }
+  body.fog     { --bg: linear-gradient(160deg, #9aa5ae, #d9dde0); }
+
+  .app { width: 100%; max-width: 380px; }
+  h1 { font-size: 1.4rem; margin: 0 0 14px; color: #fff; text-shadow: 0 1px 6px rgba(0,0,0,.35); }
+  .search { display: flex; gap: 8px; }
+  input {
+    flex: 1; min-width: 0; padding: 12px 14px; font-size: 1rem;
+    border: 2px solid transparent; border-radius: 10px;
+    background: var(--card); color: var(--card-text);
+  }
+  input:focus-visible, button:focus-visible { outline: 3px solid #ffb703; outline-offset: 2px; }
+  button {
+    padding: 12px 14px; font-size: 1rem; border: 0; border-radius: 10px; cursor: pointer;
+    background: var(--ink); color: #fff;
+  }
+  button.secondary { background: var(--card); color: var(--card-text); }
+  .status { min-height: 1.4em; margin: 12px 2px; color: #fff; text-shadow: 0 1px 4px rgba(0,0,0,.4); }
+  .status.error { background: var(--card); color: var(--danger); text-shadow: none; padding: 10px 12px; border-radius: 10px; }
+  .card {
+    background: var(--card); border-radius: 18px; padding: 24px;
+    text-align: center; backdrop-filter: blur(6px);
+  }
+  .card[hidden] { display: none; }
+  .icon { font-size: 5rem; line-height: 1; }
+  .temp { font-size: 3.4rem; font-weight: 700; margin: 6px 0 0; }
+  .city { font-size: 1.2rem; margin: 4px 0; }
+  .cond { color: var(--muted); margin: 0 0 18px; }
+  .stats { display: flex; justify-content: space-around; border-top: 1px solid var(--muted); padding-top: 14px; }
+  .stats div { display: flex; flex-direction: column; gap: 2px; }
+  .stats b { font-size: 1.15rem; }
+  .stats span { color: var(--muted); font-size: .85rem; }
+</style>
+</head>
+<body>
+<main class="app">
+  <h1>Weather</h1>
+  <div class="search">
+    <input id="cityInput" type="text" placeholder="Enter a city, e.g. Lagos" aria-label="City name" autocomplete="off">
+    <button id="searchBtn">Search</button>
+    <button id="locBtn" class="secondary" title="Use my location" aria-label="Use my location">📍</button>
+  </div>
+  <p id="status" class="status" role="status"></p>
+
+  <section id="card" class="card" hidden>
+    <div id="icon" class="icon"></div>
+    <p id="temp" class="temp"></p>
+    <p id="city" class="city"></p>
+    <p id="cond" class="cond"></p>
+    <div class="stats">
+      <div><b id="humidity"></b><span>Humidity</span></div>
+      <div><b id="wind"></b><span>Wind</span></div>
+    </div>
+  </section>
+</main>
+
+<script>
+  // Open-Meteo: free, no API key needed.
+  const GEO_URL = "https://geocoding-api.open-meteo.com/v1/search";
+  const WEATHER_URL = "https://api.open-meteo.com/v1/forecast";
+
+  const $ = (id) => document.getElementById(id);
+  const input = $("cityInput"), statusEl = $("status"), card = $("card");
+
+  // Map Open-Meteo weather codes -> icon, label, background class
+  function describe(code) {
+    if (code === 0) return { icon: "☀️", label: "Clear sky", theme: "clear" };
+    if (code <= 2) return { icon: "🌤️", label: "Partly cloudy", theme: "clouds" };
+    if (code === 3) return { icon: "☁️", label: "Cloudy", theme: "clouds" };
+    if (code <= 48) return { icon: "🌫️", label: "Foggy", theme: "fog" };
+    if (code <= 57) return { icon: "🌦️", label: "Drizzle", theme: "rain" };
+    if (code <= 67) return { icon: "🌧️", label: "Rainy", theme: "rain" };
+    if (code <= 77) return { icon: "❄️", label: "Snowy", theme: "snow" };
+    if (code <= 82) return { icon: "🌧️", label: "Rain showers", theme: "rain" };
+    if (code <= 86) return { icon: "🌨️", label: "Snow showers", theme: "snow" };
+    return { icon: "⛈️", label: "Thunderstorm", theme: "storm" };
+  }
+
+  function setStatus(msg, isError = false) {
+    statusEl.textContent = msg;
+    statusEl.className = "status" + (isError ? " error" : "");
+  }
+
+  async function getJSON(url) {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error("Network error (" + res.status + ")");
+    return res.json();
+  }
+
+  // Step 1: city name -> coordinates
+  async function geocode(city) {
+    const data = await getJSON(`${GEO_URL}?name=${encodeURIComponent(city)}&count=1`);
+    if (!data.results || data.results.length === 0) {
+      throw new Error(`Couldn't find "${city}". Check the spelling and try again.`);
+    }
+    const p = data.results[0];
+    return { lat: p.latitude, lon: p.longitude, name: [p.name, p.country].filter(Boolean).join(", ") };
+  }
+
+  // Step 2: coordinates -> weather
+  async function fetchWeather(lat, lon) {
+    const url = `${WEATHER_URL}?latitude=${lat}&longitude=${lon}` +
+      `&current=temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m`;
+    const data = await getJSON(url);
+    return data.current;
+  }
+
+  // Step 3: update the DOM
+  function render(name, w) {
+    const info = describe(w.weather_code);
+    $("icon").textContent = info.icon;
+    $("temp").textContent = Math.round(w.temperature_2m) + "°C";
+    $("city").textContent = name;
+    $("cond").textContent = info.label;
+    $("humidity").textContent = w.relative_humidity_2m + "%";
+    $("wind").textContent = Math.round(w.wind_speed_10m) + " km/h";
+    card.hidden = false;
+    document.body.className = info.theme; // changes the background
+    setStatus("");
+  }
+
+  async function searchCity() {
+    const city = input.value.trim();
+    if (!city) { setStatus("Enter a city name to see its weather.", true); return; }
+    setStatus("Loading…");
+    card.hidden = true;
+    try {
+      const place = await geocode(city);
+      const weather = await fetchWeather(place.lat, place.lon);
+      render(place.name, weather);
+    } catch (err) {
+      setStatus(err.message, true);
+    }
+  }
+
+  // Challenge: Geolocation API
+  function useMyLocation() {
+    if (!navigator.geolocation) { setStatus("Your browser doesn't support location.", true); return; }
+    setStatus("Finding your location…");
+    navigator.geolocation.getCurrentPosition(
+      async ({ coords }) => {
+        try {
+          const weather = await fetchWeather(coords.latitude, coords.longitude);
+          render("Your location", weather);
+        } catch (err) { setStatus(err.message, true); }
+      },
+      () => setStatus("Location blocked. Allow access or search by city.", true)
+    );
+  }
+
+  $("searchBtn").addEventListener("click", searchCity);
+  input.addEventListener("keydown", (e) => { if (e.key === "Enter") searchCity(); });
+  $("locBtn").addEventListener("click", useMyLocation);
+  setStatus("Search a city or tap 📍 to use your location.");
+</script>
+</body>
+</html>
